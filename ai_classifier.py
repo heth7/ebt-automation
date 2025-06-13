@@ -1,61 +1,71 @@
 # ai_classifier.py
-
-import openai
 import json
-import config # Import configurations
+import openai
+import config
 
-# Initialize the OpenAI client with the API key from the config file
-# This uses the modern (v1.0+) OpenAI library syntax
+# ---------- allowed departments (copy-pasted from the <option> labels) ----------
+VALID_DEPTS = {
+    "Candy", "Chai cup", "Chat /Samosa", "Customer Tab", "Drinks", "Frozen",
+    "Grocery", "Misc.", "Non food", "Pinless Recharge", "Produce",
+    "Ready to eat foods", "Rice", "Rice 40lb", "Service Fees", "Snacks",
+    "Sweets", "Tandoori Naan", "Tobaco"          # note single “c”
+}
+
+# ---------- OpenAI client ----------
 try:
     client = openai.OpenAI(api_key=config.OPENAI_API_KEY)
 except Exception as e:
     print(f"Error initializing OpenAI client: {e}")
     client = None
 
+# ---------- helper: build the system prompt ----------
+_DEPT_LIST_STR = "', '".join(sorted(VALID_DEPTS))
+SYSTEM_PROMPT = f"""
+You are an expert grocery-store inventory assistant.
+Given a product name, return **only** this JSON schema:
+
+{{
+  "Titlecase": "<title-cased product name>",
+  "EBT": "<EBT-Eligible | Non-Eligible>",
+  "Department": "<one of: '{_DEPT_LIST_STR}'>"
+}}
+
+• The value of "Department" **must** match one item in that list *exactly*.
+• Output only a valid JSON object, nothing else (no markdown, no prose).
+"""
+
+# ---------- main function ----------
 def classify_product(product_name: str) -> dict | None:
     """
-    Classifies a product using the OpenAI API.
-
-    Args:
-        product_name: The name of the product to classify.
-
-    Returns:
-        A dictionary with the classification result or None if an error occurs.
+    Ask OpenAI to classify a product; return dict or None on error/invalid dept.
     """
     if not client:
         print("OpenAI client is not available.")
         return None
 
-    system_prompt = """
-    You are an expert grocery store inventory assistant.
-    Given a product name, return a JSON object with three keys:
-    - "Titlecase": The product name, correctly title-cased.
-    - "EBT": The EBT eligibility, which must be either "EBT-Eligible" or "Non-Eligible".
-    - "Department": The product's department, which must be one of the following strings:
-      'Candy', 'Chai cup', 'Chat /Samosa', 'Customer Tab', 'Drinks', 'Frozen', 'Grocery',
-      'Misc.', 'Non food', 'Pinless Recharge', 'Produce', 'Ready to eat foods', 'Rice',
-      'Rice 40lb', 'Service Fees', 'Snacks', 'Sweets', 'Tandoori Naan', 'Tobacco'.
-    Your output must be a valid JSON object and nothing else.
-    """
-
     try:
         response = client.chat.completions.create(
             model="gpt-4o",
-            # This critical setting forces the model to output valid JSON
             response_format={"type": "json_object"},
+            temperature=0,
             messages=[
-                {"role": "system", "content": system_prompt},
+                {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Product: {product_name}"}
             ],
-            temperature=0
         )
-        # The response is now a JSON object, so we can parse it directly
-        reply_content = response.choices[0].message.content
-        return json.loads(reply_content)
+        data = json.loads(response.choices[0].message.content)
+
+        # -------- strict validation ----------
+        dept = data.get("Department", "").strip()
+        if dept not in VALID_DEPTS:
+            print(f"[AI] Invalid dept '{dept}' for '{product_name}'. Skipping.")
+            return None
+
+        return data
 
     except openai.APIError as e:
-        print(f"An OpenAI API error occurred: {e}")
-        return None
+        print(f"OpenAI API error: {e}")
     except Exception as e:
-        print(f"An unexpected error occurred during AI classification: {e}")
-        return None
+        print(f"Unexpected classification error: {e}")
+
+    return None
