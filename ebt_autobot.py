@@ -1,3 +1,4 @@
+# ebt_autobot.py
 import time
 import ai_classifier
 import config
@@ -8,7 +9,7 @@ from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
-from selenium.common.exceptions import NoSuchElementException, TimeoutException
+from selenium.common.exceptions import NoSuchElementException, TimeoutException, StaleElementReferenceException
 
 # ---------- SELENIUM SETUP ---------------------------------------------------
 options = Options()
@@ -23,129 +24,107 @@ def login():
     print("Attempting to log in...")
     driver.get("https://mystore.nrsplus.com/merchant/")
 
-    try:
-        wait.until(EC.presence_of_element_located(
-            (By.XPATH, "//input[@placeholder='Login']"))
-        ).send_keys(config.NRS_USER)
+    wait.until(EC.presence_of_element_located(
+        (By.XPATH, "//input[@placeholder='Login']"))
+    ).send_keys(config.NRS_USER)
 
-        driver.find_element(
-            By.XPATH, "//input[@placeholder='Password']"
-        ).send_keys(config.NRS_PASS)
+    driver.find_element(By.XPATH, "//input[@placeholder='Password']").send_keys(config.NRS_PASS)
 
-        print("Credentials entered. Locating Sign In button...")
-        sign_btn = wait.until(
-            EC.visibility_of_element_located(
-                (By.XPATH, "//button[contains(@class,'btn-primary') and normalize-space()='Sign In']")
-            )
+    sign_btn = wait.until(
+        EC.visibility_of_element_located(
+            (By.XPATH, "//button[contains(@class,'btn-primary') and normalize-space()='Sign In']")
         )
-        driver.execute_script("arguments[0].click();", sign_btn)
-
-        wait.until(EC.presence_of_element_located((By.XPATH, "//h1[text()='Pricebook']")))
-        print("Login successful.")
-    except TimeoutException:
-        print("\n--- LOGIN FAILED ---")
-        driver.quit()
-        exit()
+    )
+    driver.execute_script("arguments[0].click();", sign_btn)
+    wait.until(EC.presence_of_element_located((By.XPATH, "//h1[text()='Pricebook']")))
+    print("Login successful.")
 
 # ---------- PRICEBOOK PROCESSING --------------------------------------------
 def process_pricebook():
-    try:
-        print("Navigating to Pricebook...")
-        wait.until(EC.element_to_be_clickable(
-            (By.XPATH, "//h1[text()='Pricebook']/ancestor::div[contains(@class,'hometile')]"))
-        ).click()
+    print("Navigating to Pricebook…")
+    wait.until(EC.element_to_be_clickable(
+        (By.XPATH, "//h1[text()='Pricebook']/ancestor::div[contains(@class,'hometile')]"))
+    ).click()
+    wait.until(EC.visibility_of_element_located((By.ID, "pbitems")))
+    print("Pricebook loaded.")
 
-        wait.until(EC.visibility_of_element_located((By.ID, "pbitems")))
-        print("Pricebook loaded.")
-            # ------------------ jump to NEXT page ------------------
-        try:
-            next_btn = driver.find_element(By.ID, "pbitems_next")
-            if "disabled" not in next_btn.get_attribute("class"):
-                next_btn.click()
-                # Wait until the table reloads (staleness of any element on old page)                    wait.until(EC.staleness_of(driver.find_element(By.CSS_SELECTOR, "table#pbitems")))
-                wait.until(EC.visibility_of_element_located((By.ID, "pbitems")))
-                print("Moved to page 2; starting processing there.")
-            else:
-                print("Next button is disabled — only one page present.")
-        except NoSuchElementException:
-            print("Next button not found; proceeding with current page.")
-            # -------------------------------------------------------
-    except TimeoutException:
-        print("Could not open Pricebook.")
-        return
+    # ----------- jump to page 2 (click Next once) ----------------------------
+    if go_next_page():
+        print("Moved to page 2; starting processing there.")
+    else:
+        print("No next page; processing page 1.")
 
-    page = 2
+    page_num = 2 if driver.find_element(By.ID, "pbitems_next").get_attribute("class").find("disabled") == -1 else 1
+
     while True:
-        print(f"--- Processing page {page} ---")
-
-        try:
-            element_wait.until(EC.presence_of_all_elements_located(
-                (By.CSS_SELECTOR, "a.btn.btn-default.btn-xs"))
-            )
-        except TimeoutException:
-            print("No items on this page.")
+        print(f"--- Processing page {page_num} ---")
+        process_current_page_items()
+        if not go_next_page():
+            print("--- All pages processed. ---")
             break
-
-        edit_buttons = driver.find_elements(By.CSS_SELECTOR, "a.btn.btn-default.btn-xs")
-        items_done   = 0
-
-        for i in range(len(edit_buttons)):
-            
-
-            driver.find_elements(By.CSS_SELECTOR, "a.btn.btn-default.btn-xs")[i].click()
-
-            try:
-                # ------------ Grab current name -------------
-                item_input = element_wait.until(
-                    EC.visibility_of_element_located((By.ID, "desc"))
-                )
-                original_name = item_input.get_attribute("value")
-                print(f"Processing product: {original_name}")
-
-                result = ai_classifier.classify_product(original_name)
-                if not result:
-                    print("--> Failed AI classification, skipping.")
-                    cancel_modal()
-                    continue
-
-                print(f"--> AI Result: {result}")
-
-                # ------------ Update Title ------------------
-                item_input.clear()
-                item_input.send_keys(result["Titlecase"])
-
-                # ------------ Update EBT --------------------
-                ebt_value  = 'Yes' if result["EBT"] == 'EBT-Eligible' else 'No'
-                ebt_button = element_wait.until(
-                    EC.element_to_be_clickable(
-                        (By.XPATH, f"//button[normalize-space()='{ebt_value}' and contains(@class,'btn')]")
-                    )
-                )
-                driver.execute_script("arguments[0].click();", ebt_button)
-
-                # ------------ Save --------------------------
-                save_button = element_wait.until(
-                    EC.element_to_be_clickable(
-                        (By.XPATH, "//button[@ng-click='mc.save()' and contains(@class,'btn-primary')]")
-                    )
-                )
-                driver.execute_script("arguments[0].click();", save_button)
-
-                # Wait until modal closes
-                element_wait.until(EC.staleness_of(save_button))
-
-                items_done += 1
-
-            except (TimeoutException, NoSuchElementException) as e:
-                print(f"--> Error: {e}. Trying to close modal.")
-                cancel_modal()
-
-        #print("--- Test finished, breaking outer page loop. ---")
-        #break  # remove this break when you want to process every page
+        page_num += 1
 
 # ---------- HELPERS ----------------------------------------------------------
+def process_current_page_items():
+    """Process every item on the table currently displayed."""
+    # wait until edit buttons appear
+    element_wait.until(EC.presence_of_all_elements_located(
+        (By.CSS_SELECTOR, "a.btn.btn-default.btn-xs"))
+    )
+
+    edit_buttons = driver.find_elements(By.CSS_SELECTOR, "a.btn.btn-default.btn-xs")
+
+    for idx in range(len(edit_buttons)):
+        # always re-find buttons to avoid stale references
+        buttons = driver.find_elements(By.CSS_SELECTOR, "a.btn.btn-default.btn-xs")
+        try:
+            buttons[idx].click()
+        except StaleElementReferenceException:
+            # table was refreshed; refetch and retry
+            buttons = driver.find_elements(By.CSS_SELECTOR, "a.btn.btn-default.btn-xs")
+            buttons[idx].click()
+
+        try:
+            item_input = element_wait.until(
+                EC.visibility_of_element_located((By.ID, "desc"))
+            )
+            original_name = item_input.get_attribute("value")
+            print(f"Processing: {original_name}")
+
+            result = ai_classifier.classify_product(original_name)
+            if not result:
+                print("--> AI classification failed; skipping.")
+                cancel_modal()
+                continue
+
+            # Title-case
+            item_input.clear()
+            item_input.send_keys(result["Titlecase"])
+
+            # EBT eligibility
+            ebt_value  = "Yes" if result["EBT"] == "EBT-Eligible" else "No"
+            ebt_button = element_wait.until(
+                EC.element_to_be_clickable(
+                    (By.XPATH, f"//button[normalize-space()='{ebt_value}' and contains(@class,'btn')]")
+                )
+            )
+            driver.execute_script("arguments[0].click();", ebt_button)
+
+            # Save
+            save_btn = element_wait.until(
+                EC.element_to_be_clickable(
+                    (By.XPATH, "//button[@ng-click='mc.save()' and contains(@class,'btn-primary')]")
+                )
+            )
+            driver.execute_script("arguments[0].click();", save_btn)
+            element_wait.until(EC.staleness_of(save_btn))
+
+        except Exception as e:
+            print(f"--> Error: {e}")
+            cancel_modal()
+
 def cancel_modal():
-    """Click the Cancel button to close the edit modal if it's still open."""
+    """Close the edit modal safely."""
     try:
         cancel = driver.find_element(By.XPATH, "//button[@ng-click='mc.cancel()' or normalize-space()='Cancel']")
         driver.execute_script("arguments[0].click();", cancel)
@@ -153,9 +132,29 @@ def cancel_modal():
     except Exception:
         pass
 
+def go_next_page() -> bool:
+    """
+    Click the “Next” pagination link.
+    Returns True if a page change occurred, False if there was no next page.
+    """
+    try:
+        next_btn = driver.find_element(By.ID, "pbitems_next")
+    except NoSuchElementException:
+        return False  # pagination not present at all
+
+    if "disabled" in next_btn.get_attribute("class"):
+        return False  # already on last page
+
+    # Remember first row to detect page change
+    first_row_before = driver.find_element(By.CSS_SELECTOR, "#pbitems tbody tr:first-child").text
+    next_btn.click()
+    # Wait until that first row becomes stale/changes
+    wait.until(lambda d: driver.find_element(By.CSS_SELECTOR, "#pbitems tbody tr:first-child").text != first_row_before)
+    return True
+
 # ---------- MAIN -------------------------------------------------------------
 if __name__ == "__main__":
     login()
     process_pricebook()
-    print("Script finished. Closing browser.")
+    print("Done. Closing browser.")
     driver.quit()
