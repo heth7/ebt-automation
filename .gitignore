@@ -1,0 +1,12 @@
+# Ignore Python virtual environment
+venv/
+__pycache__/
+
+# Ignore configuration files with secrets
+config.py
+
+# Ignore environment variable files
+.env
+
+# Ignore OS-specific files
+.DS_Store
