@@ -127,8 +127,8 @@ def process_pricebook():
                 print(f"--> Error: {e}. Trying to close modal.")
                 cancel_modal()
 
-        print("--- Test finished, breaking outer page loop. ---")
-        break  # remove this break when you want to process every page
+        #print("--- Test finished, breaking outer page loop. ---")
+        #break  # remove this break when you want to process every page
 
 # ---------- HELPERS ----------------------------------------------------------
 def cancel_modal():
