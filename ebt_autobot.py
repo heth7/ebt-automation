@@ -77,9 +77,7 @@ def process_pricebook():
         items_done   = 0
 
         for i in range(len(edit_buttons)):
-            if items_done >= 2:   # temp test limit
-                print("--- Test run complete. Stopping loop. ---")
-                break
+            
 
             driver.find_elements(By.CSS_SELECTOR, "a.btn.btn-default.btn-xs")[i].click()
 
