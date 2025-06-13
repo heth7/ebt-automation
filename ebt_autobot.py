@@ -11,6 +11,7 @@ from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.common.exceptions import NoSuchElementException, TimeoutException
+from selenium.webdriver.support.select import Select  # Added import for dropdowns
 
 # --- SETUP SELENIUM BROWSER ---
 options = Options()
@@ -20,10 +21,6 @@ driver = webdriver.Chrome(service=Service(config.CHROME_DRIVER_PATH), options=op
 wait = WebDriverWait(driver, config.PAGE_LOAD_TIMEOUT)
 element_wait = WebDriverWait(driver, config.ELEMENT_TIMEOUT)
 
-
-# REPLACE the old login function with this one:
-
-# REPLACE the login function with this final, robust version:
 
 def login():
     """Logs into the NRS Plus website."""
@@ -86,25 +83,24 @@ def process_pricebook():
             element_wait.until(EC.presence_of_all_elements_located((By.CSS_SELECTOR, "a.btn.btn-default.btn-xs")))
         except TimeoutException:
             print("No edit buttons found on this page. It might be empty.")
-            # Decide whether to continue or break based on application logic
-            
+        
         edit_buttons = driver.find_elements(By.CSS_SELECTOR, "a.btn.btn-default.btn-xs")
         
-
-        #temp trial
         items_processed = 0
         
-        # Process items in reverse to avoid issues with stale elements if the DOM changes
+        # Process items by index
         for i in range(len(edit_buttons)):
-
             
-#temp trial2
-            if items_processed >= 2: # Stop after 2 items
+            # Temporary stop for testing purposes
+            if items_processed >= 2: 
                 print("--- Test run complete. Stopping loop. ---")
                 break
+
             # Re-find buttons on each iteration to prevent StaleElementReferenceException
             buttons = driver.find_elements(By.CSS_SELECTOR, "a.btn.btn-default.btn-xs")
-            if i >= len(buttons): continue # If page reloaded and has fewer items
+            if i >= len(buttons): 
+                print("Page structure changed, re-evaluating page.")
+                continue
             
             buttons[i].click()
 
@@ -123,16 +119,32 @@ def process_pricebook():
                     item_input.clear()
                     item_input.send_keys(result["Titlecase"])
 
-                    # Update EBT Eligibility
-                    ebt_xpath = f"//div[@class='form-group']//button[text()='{'Yes' if result['EBT'] == 'EBT-Eligible' else 'No'}']"
-                    driver.find_element(By.XPATH, ebt_xpath).click()
+                    # Update EBT Eligibility - FIXED
+                    ebt_value = 'Yes' if result['EBT'] == 'EBT-Eligible' else 'No'
+                    try:
+                        # More reliable button location with wait
+                        ebt_button = element_wait.until(
+                            EC.element_to_be_clickable(
+                                (By.XPATH, f"//button[normalize-space()='{ebt_value}' and contains(@class,'btn')]")
+                            )
+                        )
+                        # JavaScript click works even if element not in view
+                        driver.execute_script("arguments[0].click();", ebt_button)
+                    except Exception as e:
+                        print(f"--> EBT button error: {str(e)[:100]}...")
+                        # Fallback to direct click if JS fails
+                        ebt_button.click()
+                    
+                    # Update Department - FIXED
+                    try:
+                        dept_dropdown = Select(
+                            element_wait.until(EC.element_to_be_clickable((By.ID, "deptdrop")))
+                        )
+                        dept_dropdown.select_by_visible_text(result['Department'])
+                    except Exception as e:
+                        print(f"--> Department select error: {str(e)[:100]}...")
 
-                    # Update Department
-                    dept_xpath = f"//select[@id='deptdrop']/option[normalize-space()='{result['Department']}']"
-                    driver.find_element(By.XPATH, dept_xpath).click()
-                
-                # Click the "Save" or "Close" button. Using a more general selector.
-                # Assuming the primary button is for saving/closing the modal.
+                # Click the "Save" button to close the modal and save changes
                 driver.find_element(By.CSS_SELECTOR, "div.modal-footer button.btn-primary").click()
                 # Wait for modal to disappear
                 element_wait.until(EC.invisibility_of_element_located((By.ID, "itemodal")))
