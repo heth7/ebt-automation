@@ -11,7 +11,7 @@ from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.common.exceptions import NoSuchElementException, TimeoutException
-from selenium.webdriver.support.select import Select  # Added import for dropdowns
+
 
 # --- SETUP SELENIUM BROWSER ---
 options = Options()
@@ -121,28 +121,13 @@ def process_pricebook():
 
                     # Update EBT Eligibility - FIXED
                     ebt_value = 'Yes' if result['EBT'] == 'EBT-Eligible' else 'No'
-                    try:
-                        # More reliable button location with wait
-                        ebt_button = element_wait.until(
-                            EC.element_to_be_clickable(
-                                (By.XPATH, f"//button[normalize-space()='{ebt_value}' and contains(@class,'btn')]")
-                            )
+                    ebt_button = element_wait.until(
+                        EC.element_to_be_clickable(
+                            (By.XPATH, f"//button[normalize-space()='{ebt_value}' and contains(@class,'btn')]")
                         )
-                        # JavaScript click works even if element not in view
-                        driver.execute_script("arguments[0].click();", ebt_button)
-                    except Exception as e:
-                        print(f"--> EBT button error: {str(e)[:100]}...")
-                        # Fallback to direct click if JS fails
-                        ebt_button.click()
+                    )
+                    driver.execute_script("arguments[0].click();", ebt_button)
                     
-                    # Update Department - FIXED
-                    try:
-                        dept_dropdown = Select(
-                            element_wait.until(EC.element_to_be_clickable((By.ID, "deptdrop")))
-                        )
-                        dept_dropdown.select_by_visible_text(result['Department'])
-                    except Exception as e:
-                        print(f"--> Department select error: {str(e)[:100]}...")
 
                 # Click the "Save" button to close the modal and save changes
                 driver.find_element(By.CSS_SELECTOR, "div.modal-footer button.btn-primary").click()

@@ -3,14 +3,6 @@ import json
 import openai
 import config
 
-# ---------- allowed departments (copy-pasted from the <option> labels) ----------
-VALID_DEPTS = {
-    "Candy", "Chai cup", "Chat /Samosa", "Customer Tab", "Drinks", "Frozen",
-    "Grocery", "Misc.", "Non food", "Pinless Recharge", "Produce",
-    "Ready to eat foods", "Rice", "Rice 40lb", "Service Fees", "Snacks",
-    "Sweets", "Tandoori Naan", "Tobaco"          # note single “c”
-}
-
 # ---------- OpenAI client ----------
 try:
     client = openai.OpenAI(api_key=config.OPENAI_API_KEY)
@@ -18,26 +10,24 @@ except Exception as e:
     print(f"Error initializing OpenAI client: {e}")
     client = None
 
-# ---------- helper: build the system prompt ----------
-_DEPT_LIST_STR = "', '".join(sorted(VALID_DEPTS))
-SYSTEM_PROMPT = f"""
+# ---------- system prompt (no Department key) ----------
+SYSTEM_PROMPT = """
 You are an expert grocery-store inventory assistant.
-Given a product name, return **only** this JSON schema:
+Given a product name, output *only* this JSON object:
 
-{{
-  "Titlecase": "<title-cased product name>",
-  "EBT": "<EBT-Eligible | Non-Eligible>",
-  "Department": "<one of: '{_DEPT_LIST_STR}'>"
-}}
+{
+  "Titlecase": "<product name in correct Title Case>",
+  "EBT": "<EBT-Eligible | Non-Eligible>"
+}
 
-• The value of "Department" **must** match one item in that list *exactly*.
-• Output only a valid JSON object, nothing else (no markdown, no prose).
+• The value of "EBT" must be either "EBT-Eligible" or "Non-Eligible".
+• Return a valid JSON object and nothing else (no markdown, no extra text).
 """
 
 # ---------- main function ----------
 def classify_product(product_name: str) -> dict | None:
     """
-    Ask OpenAI to classify a product; return dict or None on error/invalid dept.
+    Classify a product (Titlecase + EBT). Returns dict or None on error.
     """
     if not client:
         print("OpenAI client is not available.")
@@ -53,15 +43,7 @@ def classify_product(product_name: str) -> dict | None:
                 {"role": "user", "content": f"Product: {product_name}"}
             ],
         )
-        data = json.loads(response.choices[0].message.content)
-
-        # -------- strict validation ----------
-        dept = data.get("Department", "").strip()
-        if dept not in VALID_DEPTS:
-            print(f"[AI] Invalid dept '{dept}' for '{product_name}'. Skipping.")
-            return None
-
-        return data
+        return json.loads(response.choices[0].message.content)
 
     except openai.APIError as e:
         print(f"OpenAI API error: {e}")
