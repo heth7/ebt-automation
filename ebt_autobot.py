@@ -57,11 +57,24 @@ def process_pricebook():
 
         wait.until(EC.visibility_of_element_located((By.ID, "pbitems")))
         print("Pricebook loaded.")
+            # ------------------ jump to NEXT page ------------------
+        try:
+            next_btn = driver.find_element(By.ID, "pbitems_next")
+            if "disabled" not in next_btn.get_attribute("class"):
+                next_btn.click()
+                # Wait until the table reloads (staleness of any element on old page)                    wait.until(EC.staleness_of(driver.find_element(By.CSS_SELECTOR, "table#pbitems")))
+                wait.until(EC.visibility_of_element_located((By.ID, "pbitems")))
+                print("Moved to page 2; starting processing there.")
+            else:
+                print("Next button is disabled — only one page present.")
+        except NoSuchElementException:
+            print("Next button not found; proceeding with current page.")
+            # -------------------------------------------------------
     except TimeoutException:
         print("Could not open Pricebook.")
         return
 
-    page = 1
+    page = 2
     while True:
         print(f"--- Processing page {page} ---")
 
