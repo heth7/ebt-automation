@@ -49,20 +49,29 @@ def process_pricebook():
     print("Pricebook loaded.")
 
     # ----------- jump to page 2 (click Next once) ----------------------------
-    if go_next_page():
+    moved = go_next_page()
+    if moved:
         print("Moved to page 2; starting processing there.")
+        page_num = 2
     else:
         print("No next page; processing page 1.")
+        page_num = 1
 
-    page_num = 2 if driver.find_element(By.ID, "pbitems_next").get_attribute("class").find("disabled") == -1 else 1
+    current_page = 1
+    while current_page < page_num:
+        if not go_next_page():
+            print(f"Reached last page at page {current_page}, cannot go to page {page_num}.")
+            break
+        current_page += 1
+    print(f"Starting processing at page {current_page}.")
 
     while True:
-        print(f"--- Processing page {page_num} ---")
+        print(f"--- Processing page {current_page} ---")
         process_current_page_items()
         if not go_next_page():
             print("--- All pages processed. ---")
             break
-        page_num += 1
+        current_page += 1
 
 # ---------- HELPERS ----------------------------------------------------------
 def process_current_page_items():
@@ -134,7 +143,7 @@ def cancel_modal():
 
 def go_next_page() -> bool:
     """
-    Click the “Next” pagination link.
+    Click the "Next" pagination link.
     Returns True if a page change occurred, False if there was no next page.
     """
     try:
