@@ -167,3 +167,4 @@ if __name__ == "__main__":
     process_pricebook()
     print("Done. Closing browser.")
     driver.quit()
+
